@@ -16,34 +16,33 @@
 python3 -m venv .venv && source .venv/bin/activate   # Debian/WSL: avoid externally-managed-environment
 pip install loglensai                                # OSS engine column
 pip install "setuptools<81" wheel && pip install drain3   # Drain3 column (Py 3.12+ needs the pin)
-bash scripts/fetch_datasets.sh                       # Loghub-2k (small)
-python3 -m bench.run --data data/loghub2k --out results/latest.json --markdown
+bash scripts/fetch_datasets.sh                       # LogHub-2k + loglizer HDFS 100k (sha256 checked)
+python3 -m bench.run --lensd-bin /path/to/lensd --out results/latest.json --markdown
 cat results/SCOREBOARD.md
 ```
-Put the `lensd` binary on your PATH to score the premium engine's real masker; otherwise
-the harness falls back to a documented reference port (`bench/engines/lensd_ref.py`) and
-labels the result accordingly. Engines that are not installed are skipped (shown as `-`),
+Engines that are not installed (or a `lensd` that is not found) are skipped and shown as `-`,
 never faked.
 
 ## What it measures
-1. **Template grouping accuracy** (Loghub-2k, logpai definition) - OSS LogLens vs Drain3 vs lensd.
-2. **Anomaly detection** (BGL window-F1, HDFS block-F1) - seeded from the external baseline
-   benchmark; re-run with the full labelled datasets + lensd as those detectors land (M2).
+1. **Template grouping** on LogHub-2k (16 formats): GA (logpai) and FGA (Loghub-2.0), for OSS
+   LogLens, Drain3, `lensd group` (batch grouper) and `lensd mask` (streaming masker).
+2. **Anomaly detection** on labelled public data: BGL_2k per line and HDFS 100k per block (blocks
+   first seen after a 600 s warm-up), for the severity rule, OSS LogLens (unsupervised, defaults),
+   `lensd classify` and `lensd ctoie run --ai` (HDFS). Full BGL/HDFS/Thunderbird: lensd's
+   `scripts/validation/real_world.sh`.
 
 ## Layout
 ```
-bench/metrics.py            GA, P/R/F1, window-F1, block-F1 (pure stdlib, tested)
-bench/datasets.py           Loghub-2k loader
-bench/engines/grouping.py   drain3, loglens_oss, lensd (binary) adapters
-bench/engines/lensd_ref.py  Python reference of the lensd masker (binary is authoritative)
+bench/metrics.py            GA, FGA, P/R/F1, window-F1, block-F1, set P/R/F1 (pure stdlib, tested)
+bench/datasets.py           LogHub-2k loader
+bench/detection.py          BGL/HDFS loaders, HDFS rebuild, detection engines and scoring
+bench/engines/grouping.py   drain3, loglens_oss, lensd group, lensd mask adapters
 bench/baselines/severity.py severity-keyword rule
-bench/scoreboard.py         Markdown + JSON renderer
+bench/scoreboard.py         Markdown + JSON renderer (measured rows only)
 bench/run.py                one command to produce the scoreboard
-results/                    committed results (JSON + SCOREBOARD.md)
-tests/test_metrics.py       metric correctness tests
+results/                    committed results (JSON + SCOREBOARD.md + dated reports)
+tests/                      metric, loader and renderer tests
 ```
 
-## Validation
-The harness reproduces the published baseline numbers exactly, e.g. HDFS grouping
-accuracy OSS **0.001** vs Drain3 **0.998**, BGL **0.836** vs **0.969** - so new numbers
-are directly comparable.
+## Latest report
+`results/REPORT-2026-12-31.md` (grouping, BGL_2k, HDFS 100k; includes where lensd loses).

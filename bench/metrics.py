@@ -17,13 +17,41 @@ def grouping_accuracy(truth: Sequence[str], pred: Sequence[str]) -> float:
         pred_to_indices[p].append(i)
 
     accurate = 0
-    for _p, idxs in pred_to_indices.items():
+    for idxs in pred_to_indices.values():
         gt_labels = {truth[i] for i in idxs}
         if len(gt_labels) == 1:
             gt = next(iter(gt_labels))
             if len(idxs) == truth_counts[gt]:
                 accurate += len(idxs)
     return accurate / n
+
+
+def f1_grouping_accuracy(truth: Sequence[str], pred: Sequence[str]) -> float:
+    """FGA (Loghub-2.0): F1 of correct groups.  A predicted group is correct when its messages are
+    exactly one ground-truth group; precision is over predicted groups, recall over true ones.
+    Unlike GA it is not dominated by a few large groups."""
+    if len(truth) != len(pred):
+        raise ValueError(f"length mismatch: {len(truth)} truth vs {len(pred)} pred")
+    if not truth:
+        return 0.0
+    by_truth: dict[str, set[int]] = defaultdict(set)
+    by_pred: dict[str, set[int]] = defaultdict(set)
+    for i, (t, p) in enumerate(zip(truth, pred, strict=True)):
+        by_truth[t].add(i)
+        by_pred[p].add(i)
+    truth_groups = {frozenset(v) for v in by_truth.values()}
+    correct = sum(1 for v in by_pred.values() if frozenset(v) in truth_groups)
+    p = correct / len(by_pred)
+    r = correct / len(by_truth)
+    return 2 * p * r / (p + r) if p + r else 0.0
+
+
+def set_prf(universe: set[str], truth: set[str], pred: set[str]) -> dict[str, float | int]:
+    """P/R/F1 of predicted items (blocks, sessions) within a universe, with the counts."""
+    t, p = truth & universe, pred & universe
+    tp, fp, fn = len(t & p), len(p - t), len(t - p)
+    pr, rc, f = prf(tp, fp, fn)
+    return {"precision": pr, "recall": rc, "f1": f, "tp": tp, "fp": fp, "fn": fn}
 
 
 def prf(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
@@ -47,7 +75,6 @@ def window_prf(
     pred_flags: Sequence[bool],
     window: int,
 ) -> tuple[float, float, float]:
-    
     if len(truth_flags) != len(pred_flags):
         raise ValueError("length mismatch")
     if window < 1:

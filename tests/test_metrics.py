@@ -5,7 +5,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from bench.metrics import block_prf, grouping_accuracy, line_prf, prf, window_prf
+from bench.metrics import (
+    block_prf,
+    f1_grouping_accuracy,
+    grouping_accuracy,
+    line_prf,
+    prf,
+    set_prf,
+    window_prf,
+)
 
 
 def test_ga_perfect():
@@ -38,13 +46,13 @@ def test_ga_empty():
 
 def test_prf_basic():
     p, r, f = prf(tp=8, fp=2, fn=0)
-    assert abs(p - 0.8) < 1e-9 and r == 1.0
+    assert abs(p - 0.8) < 1e-9 and r == 1.0 and abs(f - 16 / 18) < 1e-9
 
 
 def test_line_prf():
     truth = [True, True, False, False]
     pred = [True, False, True, False]
-    p, r, f = line_prf(truth, pred)
+    p, r, _f = line_prf(truth, pred)
     assert abs(p - 0.5) < 1e-9 and abs(r - 0.5) < 1e-9
 
 
@@ -59,22 +67,21 @@ def test_block_prf():
     blocks = ["b1", "b1", "b2", "b3"]
     pred = [True, False, False, True]  # b1 flagged, b3 flagged
     anomalous = {"b1", "b2"}
-    p, r, f = block_prf(blocks, pred, anomalous)
+    p, r, _f = block_prf(blocks, pred, anomalous)
     assert abs(p - 0.5) < 1e-9 and abs(r - 0.5) < 1e-9
 
 
-if __name__ == "__main__":
-    import traceback
 
-    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
-    failed = 0
-    for fn in fns:
-        try:
-            fn()
-            print(f"PASS {fn.__name__}")
-        except Exception:
-            failed += 1
-            print(f"FAIL {fn.__name__}")
-            traceback.print_exc()
-    print(f"\n{len(fns) - failed}/{len(fns)} passed")
-    sys.exit(1 if failed else 0)
+
+def test_fga_counts_groups_not_messages():
+    truth = ["A"] * 8 + ["B", "C"]
+    pred = ["x"] * 8 + ["y", "y"]  # the big group right, the two small ones merged
+    assert grouping_accuracy(truth, pred) == 0.8
+    assert abs(f1_grouping_accuracy(truth, pred) - 2 * 0.5 * (1 / 3) / (0.5 + 1 / 3)) < 1e-9
+    assert f1_grouping_accuracy(truth, ["1", "1", "1", "1", "1", "1", "1", "1", "2", "3"]) == 1.0
+
+
+def test_set_prf_within_universe():
+    r = set_prf({"a", "b", "c", "d"}, truth={"a", "b", "z"}, pred={"a", "c", "y"})
+    assert (r["tp"], r["fp"], r["fn"]) == (1, 1, 1)
+    assert abs(r["f1"] - 0.5) < 1e-9
